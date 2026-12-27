@@ -1,0 +1,32 @@
+[package]
+name = "trojan-ws"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, resilient, single-binary Trojan-over-WebSocket VPN/proxy server & client (HTTP/HTTPS + SOCKS5h) with embedded ngrok and auto-managed trycloudflare tunnel support"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+ngrok = "0.14"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+sha2 = "0.10"
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal", "process", "sync", "fs"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+url = "2.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# Keep unwind so our panic hook and per-task isolation catch unexpected panics
+# cleanly instead of aborting the entire server process.
+panic = "unwind"

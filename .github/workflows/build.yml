@@ -1,0 +1,119 @@
+name: Release Build (Linux, Android/Termux, Windows)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.0). Leave empty for workflow artifacts only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Colab / Kaggle / Linux x86_64 PC (fully static musl, zero deps)
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            artifact: trojan-ws-linux-x86_64
+            kind: musl-native
+          # Termux / Android static arm64-v8a & ARM64 Linux (zero deps)
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            artifact: trojan-ws-termux-arm64-v8a
+            kind: musl-cross
+          # Android native bionic arm64-v8a (NDK)
+          - os: ubuntu-latest
+            target: aarch64-linux-android
+            artifact: trojan-ws-android-arm64-v8a
+            kind: android-ndk
+          # Windows x86_64 PC
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: trojan-ws-windows-x86_64.exe
+            kind: windows
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build static Linux x86_64 (musl)
+        if: matrix.kind == 'musl-native'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          cargo build --release --target ${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/trojan-ws ${{ matrix.artifact }}
+          chmod +x ${{ matrix.artifact }}
+
+      - name: Build static ARM64 / Termux (musl)
+        if: matrix.kind == 'musl-cross'
+        run: |
+          cargo install cross --locked
+          cross build --release --target ${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/trojan-ws ${{ matrix.artifact }}
+          chmod +x ${{ matrix.artifact }}
+
+      - name: Build Android native arm64-v8a (NDK)
+        if: matrix.kind == 'android-ndk'
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake ninja-build
+          cargo install cargo-ndk --locked
+          rustup target add aarch64-linux-android
+          cargo ndk -t arm64-v8a --platform 24 build --release
+          cp target/aarch64-linux-android/release/trojan-ws ${{ matrix.artifact }}
+          chmod +x ${{ matrix.artifact }}
+
+      - name: Build Windows x86_64
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --release --target ${{ matrix.target }}
+          Copy-Item "target/${{ matrix.target }}/release/trojan-ws.exe" "${{ matrix.artifact }}"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
+    steps:
+      - name: Download all built binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets & generate SHA256SUMS
+        run: |
+          cd dist
+          ls -lh
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create/Update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "trojan-ws $TAG" --notes "Single-binary Trojan-over-WebSocket VPN/proxy server & opencode-ready client for Linux/Colab (x86_64), Termux (arm64-v8a), Android native (arm64-v8a), and Windows (x86_64)."
+          gh release upload "$TAG" dist/* --clobber
