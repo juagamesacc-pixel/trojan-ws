@@ -115,5 +115,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "trojan-ws $TAG" --notes "Single-binary Trojan-over-WebSocket VPN/proxy server & opencode-ready client for Linux/Colab (x86_64), Termux (arm64-v8a), Android native (arm64-v8a), and Windows (x86_64)."
-          gh release upload "$TAG" dist/* --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "trojan-ws $TAG" --notes "Single-binary Trojan-over-WebSocket VPN/proxy server & opencode-ready client for Linux/Colab (x86_64), Termux (arm64-v8a), Android native (arm64-v8a), and Windows (x86_64)."
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

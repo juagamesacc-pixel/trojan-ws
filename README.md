@@ -94,6 +94,11 @@ curl -s https://api.ipify.org; echo
 | Saved server URI | `~/.config/trojan-ws/server.uri` |
 | Logs & PID files | `~/.local/state/trojan-ws/{server,client}.{log,pid}` |
 
+### Troubleshooting
+
+- **`404` downloading from `releases/latest/download/...`**: Make sure a GitHub Release has been published on the [Releases page](https://github.com/juagamesacc-pixel/trojan-ws/releases) (or pass an explicit tag with `./trojan-ws.sh install --version v0.1.1`).
+- **Android / Termux DNS failure on `trycloudflare`**: Use `trojan-ws-android-arm64-v8a` (selected automatically by `trojan-ws.sh`) and install Termux's patched `cloudflared` via `pkg install cloudflared`.
+
 ---
 
 ## Direct Binary Usage
