@@ -1,6 +1,6 @@
 # trojan-ws
 
-Fast, resilient, single-binary **Trojan-over-WebSocket** VPN/proxy **server & client** in Rust, built for Google Colab, Kaggle, cloud VMs, personal PCs, and **opencode** integration.
+Fast, resilient, single-binary **Trojan-over-WebSocket** VPN/proxy **server & client** in Rust, built for Google Colab, Kaggle, cloud VMs, Android/Termux, Linux/Windows PCs, and **opencode** integration.
 
 ## Features
 
@@ -10,52 +10,124 @@ Fast, resilient, single-binary **Trojan-over-WebSocket** VPN/proxy **server & cl
   - **SOCKS5h proxy** (`ALL_PROXY`): remote DNS resolution (no DNS leaks) for IPv4, Domain, and IPv6.
   - **1-RTT coalesced Trojan header** + 32 KiB streaming relay buffers.
 - **Two built-in server tunnel options** (`trojan-ws server`):
-  - `--tunnel trycloudflare` *(default)*: Cloudflare Quick Tunnel (`https://*.trycloudflare.com`); auto-downloads `cloudflared` if missing.
-  - `--tunnel ngrok`: Embedded official **ngrok Rust SDK** (no external ngrok binary required; just supply `NGROK_AUTHTOKEN`).
+  - `--tunnel trycloudflare` *(default)*: Cloudflare Quick Tunnel (`https://*.trycloudflare.com`); auto-downloads `cloudflared` on Linux/Windows if missing. On **Android/Termux**, run `pkg install cloudflared` once so DNS resolves via `$PREFIX/etc/resolv.conf`.
+  - `--tunnel ngrok`: Embedded official **ngrok Rust SDK** (`ngrok 0.19`, no external ngrok binary required; just supply `NGROK_AUTHTOKEN`).
   - `--tunnel none`: Local WebSocket server only.
 - **Standard client compatibility**: Outputs a `trojan://` URI compatible with `trojan-ws client`, **v2rayN**, **sing-box**, **Clash Meta / Mihomo**, **NekoBox**, and **Shadowrocket**.
 - **Failure-proof & efficient**:
   - Constant-time SHA-224 auth (`subtle`), exponential-backoff tunnel reconnection, lock-free `AtomicU64` stats, concurrency semaphore limits, SSRF private/loopback guard, `SIGINT`/`SIGTERM` graceful shutdown, panic hook.
   - Concise, structured logs (`compact` / `json`) with crate noise suppressed and secrets masked.
 
-## Quick Start
+---
 
-### 1. Start the Server (e.g. Google Colab / Kaggle / cloud VM)
+## One-Command Setup (`trojan-ws.sh`)
 
-```bash
-# Option 1: Cloudflare Quick Tunnel (default)
-./trojan-ws server --tunnel trycloudflare --label colab
-
-# Option 2: Embedded ngrok Rust SDK
-NGROK_AUTHTOKEN="your_token" ./trojan-ws server --tunnel ngrok --label colab
-```
-
-Copy the printed `Share URI` (`trojan://...`).
-
-### 2. Start the Client on your PC / Termux / opencode host
+Download the helper script once (works on **Colab / Kaggle / Linux x86_64**, **Linux arm64**, and **Android / Termux arm64-v8a**):
 
 ```bash
-./trojan-ws client --uri "trojan://..."
+curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh -o trojan-ws.sh && chmod +x trojan-ws.sh
 ```
 
-It listens on:
-- HTTP/HTTPS proxy: `http://127.0.0.1:10809`
-- SOCKS5h proxy: `socks5h://127.0.0.1:10808`
+Or run directly via `bash <(curl ...)`:
 
-### 3. Route **opencode** Through It
+### 1. Start the Server (background with `nohup`)
+
+```bash
+# Option A: Cloudflare Quick Tunnel (default)
+bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --tunnel trycloudflare --label colab
+
+# Option B: Embedded ngrok Rust SDK
+NGROK_AUTHTOKEN="your_token" bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --tunnel ngrok --label colab
+```
+
+On **Termux / Android**, install Termux's patched `cloudflared` first if using `trycloudflare`:
+
+```bash
+pkg install cloudflared
+```
+
+The script automatically downloads the right release binary to `~/.local/bin/trojan-ws`, runs it detached with `nohup`, waits for the tunnel URL, saves the URI to `~/.config/trojan-ws/server.uri`, and prints the full connection banner.
+
+### 2. Start the Client (background with `nohup` + save proxy env vars)
+
+```bash
+./trojan-ws.sh client --uri 'trojan://...'
+```
+
+*(If you've already run it once, `--uri` is optional — it reuses `~/.config/trojan-ws/client.uri`.)*
+
+It starts the client detached with `nohup` and saves all 8 proxy exports to `~/.config/trojan-ws/proxy.env`:
+
+```bash
+source ~/.config/trojan-ws/proxy.env
+opencode
+```
+
+Verify outbound routing:
+
+```bash
+curl -s https://api.ipify.org; echo
+```
+
+### 3. Manage Background Processes
+
+```bash
+./trojan-ws.sh status            # Show server/client PIDs, binary path, and saved files
+./trojan-ws.sh logs server       # Last 50 lines of server log
+./trojan-ws.sh logs client       # Last 50 lines of client log
+./trojan-ws.sh env               # Print saved proxy export commands
+./trojan-ws.sh stop server       # Stop server only
+./trojan-ws.sh stop client       # Stop client only
+./trojan-ws.sh stop              # Stop both server and client
+./trojan-ws.sh install           # Only download/update binary in ~/.local/bin/trojan-ws
+./trojan-ws.sh install --version v0.1.1
+```
+
+### Saved Paths
+
+| Purpose | Path |
+|---|---|
+| Binary | `~/.local/bin/trojan-ws` |
+| Proxy env vars | `~/.config/trojan-ws/proxy.env` |
+| Saved client URI | `~/.config/trojan-ws/client.uri` |
+| Saved client ports | `~/.config/trojan-ws/client.conf` |
+| Saved server URI | `~/.config/trojan-ws/server.uri` |
+| Logs & PID files | `~/.local/state/trojan-ws/{server,client}.{log,pid}` |
+
+---
+
+## Direct Binary Usage
+
+### Proxy Environment Variables (for `opencode`, `curl`, `git`, etc.)
 
 ```bash
 export HTTP_PROXY="http://127.0.0.1:10809"
 export HTTPS_PROXY="http://127.0.0.1:10809"
+export http_proxy="http://127.0.0.1:10809"
+export https_proxy="http://127.0.0.1:10809"
 export ALL_PROXY="socks5h://127.0.0.1:10808"
+export all_proxy="socks5h://127.0.0.1:10808"
 export NO_PROXY="localhost,127.0.0.1,::1"
-opencode
+export no_proxy="localhost,127.0.0.1,::1"
 ```
 
-## Building Static Cross-Platform Binaries
+### Windows PowerShell
 
-Push to GitHub to run `.github/workflows/build.yml`, which builds single-file binaries for:
-- `x86_64-unknown-linux-musl` (Colab, Kaggle, Linux PCs)
-- `aarch64-unknown-linux-musl` (ARM cloud / servers)
-- `x86_64-apple-darwin` & `aarch64-apple-darwin` (macOS)
-- `x86_64-pc-windows-msvc` (Windows)
+Download `trojan-ws-windows-x86_64.exe` from [Releases](https://github.com/juagamesacc-pixel/trojan-ws/releases):
+
+```powershell
+.\trojan-ws-windows-x86_64.exe client --uri "trojan://..."
+```
+
+---
+
+## Release Build Targets
+
+Built automatically via [`.github/workflows/build.yml`](.github/workflows/build.yml) (no macOS builds):
+
+| Artifact | Target | Notes |
+|---|---|---|
+| `trojan-ws-linux-x86_64` | `x86_64-unknown-linux-musl` | Static binary for Colab, Kaggle, Linux PCs |
+| `trojan-ws-termux-arm64-v8a` | `aarch64-unknown-linux-musl` | Static ARM64 Linux binary |
+| `trojan-ws-android-arm64-v8a` | `aarch64-linux-android` | Native bionic binary (uses Android DNS natively) |
+| `trojan-ws-windows-x86_64.exe` | `x86_64-pc-windows-msvc` | Windows x86_64 executable |

@@ -167,7 +167,9 @@ pub fn extract_trycloudflare_url(line: &str) -> Option<String> {
         if let Some(suf_pos) = candidate.find(suffix) {
             let full = &candidate[..suf_pos + suffix.len()];
             let host = &full[prefix.len()..];
-            if host.len() > suffix.len() {
+            // Ignore Cloudflare's control-plane API host appearing in error logs
+            // (e.g. `Post "https://api.trycloudflare.com/tunnel"`).
+            if host.len() > suffix.len() && !host.eq_ignore_ascii_case("api.trycloudflare.com") {
                 return Some(full.to_string());
             }
         }
@@ -209,6 +211,9 @@ fn cloudflared_download_url() -> Result<&'static str> {
         ("macos", "aarch64") => {
             "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz"
         }
+        ("android", _) => bail!(
+            "Android cannot run the upstream Linux cloudflared binary due to missing /etc/resolv.conf; install Termux's patched package with `pkg install cloudflared` or pass --cloudflared-path"
+        ),
         _ => bail!(
             "no prebuilt cloudflared download URL for OS={os} ARCH={arch}; install manually or pass --cloudflared-path"
         ),
@@ -303,6 +308,9 @@ mod tests {
             extract_trycloudflare_url(line).as_deref(),
             Some("https://fast-fox-1234.trycloudflare.com")
         );
+        let err_line =
+            r#"failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": timeout"#;
+        assert_eq!(extract_trycloudflare_url(err_line), None);
         assert_eq!(extract_trycloudflare_url("no url here"), None);
     }
 }

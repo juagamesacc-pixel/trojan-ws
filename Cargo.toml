@@ -1,6 +1,6 @@
 [package]
 name = "trojan-ws"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Fast, resilient, single-binary Trojan-over-WebSocket VPN/proxy server & client (HTTP/HTTPS + SOCKS5h) with embedded ngrok and auto-managed trycloudflare tunnel support"
 license = "MIT"
@@ -10,7 +10,7 @@ anyhow = "1"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-ngrok = "0.14"
+ngrok = "0.19"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 sha2 = "0.10"
