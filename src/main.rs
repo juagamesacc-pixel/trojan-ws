@@ -18,6 +18,9 @@ use tracing::{error, info};
 #[tokio::main]
 async fn main() -> Result<()> {
     logging::install_panic_hook();
+    // Both `ring` and `aws-lc-rs` may be enabled transitively on rustls 0.23;
+    // install `ring` explicitly so TLS client/server builders never panic.
+    let _ = rustls::crypto::ring::default_provider().install_default();
 
     let root = RootCli::parse();
     match root.command {

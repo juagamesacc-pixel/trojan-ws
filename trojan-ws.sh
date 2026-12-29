@@ -5,6 +5,7 @@
 set -euo pipefail
 
 REPO="${TROJAN_WS_REPO:-juagamesacc-pixel/trojan-ws}"
+DEFAULT_VERSION="${TROJAN_WS_VERSION:-v0.1.2}"
 INSTALL_DIR="${TROJAN_WS_INSTALL_DIR:-$HOME/.local/bin}"
 BIN_PATH="$INSTALL_DIR/trojan-ws"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/trojan-ws"
@@ -77,7 +78,7 @@ ensure_path_hint() {
 
 download_url_for() {
   local asset="$1"
-  local version="${2:-latest}"
+  local version="${2:-$DEFAULT_VERSION}"
   if [[ "$version" == "latest" ]]; then
     echo "https://github.com/$REPO/releases/latest/download/$asset"
   else
@@ -86,7 +87,7 @@ download_url_for() {
 }
 
 cmd_install() {
-  local version="latest"
+  local version="$DEFAULT_VERSION"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --version|-v) version="${2:-}"; shift 2 ;;
@@ -116,12 +117,23 @@ cmd_install() {
 }
 
 ensure_installed() {
+  local target_ver="${DEFAULT_VERSION#v}"
+  local current_ver=""
   if [[ ! -x "$BIN_PATH" ]]; then
     if command -v trojan-ws >/dev/null 2>&1; then
       BIN_PATH="$(command -v trojan-ws)"
+    else
+      cmd_install --version "$DEFAULT_VERSION"
       return
     fi
-    cmd_install
+  fi
+
+  if [[ "$DEFAULT_VERSION" != "latest" ]]; then
+    current_ver="$("$BIN_PATH" --version 2>/dev/null | awk '{print $2}' || true)"
+    if [[ -n "$current_ver" && "$current_ver" != "$target_ver" ]]; then
+      log "Installed version ($current_ver) differs from required ($target_ver); updating..."
+      cmd_install --version "$DEFAULT_VERSION"
+    fi
   fi
 }
 
