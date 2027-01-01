@@ -114,6 +114,7 @@ pub fn parse_trojan_ws_uri(uri: &str) -> Result<ParsedTrojanWsUri> {
 /// Emit the ready-to-import connection details to stdout (always visible even at warn level).
 pub fn print_connection_banner(
     tunnel_name: &str,
+    egress_label: &str,
     public_url: &str,
     ws_path: &str,
     password: &str,
@@ -127,6 +128,7 @@ pub fn print_connection_banner(
     println!("  trojan-ws READY  [{tunnel_name}]");
     println!("----------------------------------------------------------------");
     println!("  Tunnel URL : {public_url}");
+    println!("  Egress     : {egress_label}");
     println!("  WS Path    : {ws_path}");
     println!("  Password   : {password}");
     println!("----------------------------------------------------------------");

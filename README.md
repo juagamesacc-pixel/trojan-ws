@@ -9,7 +9,11 @@ Fast, resilient, single-binary **Trojan-over-WebSocket** VPN/proxy **server & cl
   - **HTTP/HTTPS proxy** (`HTTP_PROXY` / `HTTPS_PROXY`): supports both `CONNECT` tunneling (HTTPS, websearch, LLM APIs, SSE streaming, WebSockets) and plain HTTP absolute-URI forwarding.
   - **SOCKS5h proxy** (`ALL_PROXY`): remote DNS resolution (no DNS leaks) for IPv4, Domain, and IPv6.
   - **1-RTT coalesced Trojan header** + 32 KiB streaming relay buffers.
-- **Two built-in server tunnel options** (`trojan-ws server`):
+- **Cloudflare WARP outbound egress (primary/default)** (`trojan-ws server`):
+  - `--egress warp` *(default)*: Routes every external TCP request from the server (e.g., Google Colab) through **Cloudflare WARP** so websites see a Cloudflare IP instead of Colab's Google Cloud IP. Automatically downloads and manages `wgcf` + `wireproxy` (zero root, zero TUN device required) and caches the WARP identity under `~/.cache/trojan-ws/warp/`. Direct UDP relay is blocked in WARP/SOCKS5 mode so the server's real IP cannot leak.
+  - `--egress direct` *(secondary)*: Original behavior — connects directly from the server's own IP (no WARP).
+  - `--egress socks5 --socks5-upstream 127.0.0.1:40000`: Routes outbound requests through an existing external SOCKS5 proxy (such as `warp-cli` proxy mode).
+- **Two built-in server tunnel options** (`trojan-ws server`, used to reach the server):
   - `--tunnel trycloudflare` *(default)*: Cloudflare Quick Tunnel (`https://*.trycloudflare.com`); auto-downloads `cloudflared` on Linux/Windows if missing. On **Android/Termux**, run `pkg install cloudflared` once so DNS resolves via `$PREFIX/etc/resolv.conf`.
   - `--tunnel ngrok`: Embedded official **ngrok Rust SDK** (`ngrok 0.19`, no external ngrok binary required; just supply `NGROK_AUTHTOKEN`).
   - `--tunnel none`: Local WebSocket server only.
@@ -33,14 +37,20 @@ Or run directly via `bash <(curl ...)`:
 ### 1. Start the Server (background with `nohup`)
 
 ```bash
-# Option A: Cloudflare Quick Tunnel (default)
-bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --tunnel trycloudflare --label colab
+# Primary (default): Cloudflare WARP outbound egress + trycloudflare tunnel
+bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --label colab
 
-# Option B: Embedded ngrok Rust SDK
-NGROK_AUTHTOKEN="your_token" bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --tunnel ngrok --label colab
+# Explicit WARP + trycloudflare
+bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --egress warp --tunnel trycloudflare --label colab
+
+# Secondary (original direct IP, no WARP)
+bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --egress direct --tunnel trycloudflare --label colab
+
+# Embedded ngrok Rust SDK + Cloudflare WARP egress
+NGROK_AUTHTOKEN="your_token" bash <(curl -fsSL https://raw.githubusercontent.com/juagamesacc-pixel/trojan-ws/main/trojan-ws.sh) server --egress warp --tunnel ngrok --label colab
 ```
 
-On **Termux / Android**, install Termux's patched `cloudflared` first if using `trycloudflare`:
+> **Note:** On **Android/Termux**, auto-downloading `wgcf`/`wireproxy` is skipped; pass `--wgcf-path` and `--wireproxy-path` or use `--egress direct`. For `trycloudflare` on Termux, install Termux's patched `cloudflared` first:
 
 ```bash
 pkg install cloudflared
@@ -80,7 +90,7 @@ curl -s https://api.ipify.org; echo
 ./trojan-ws.sh stop client       # Stop client only
 ./trojan-ws.sh stop              # Stop both server and client
 ./trojan-ws.sh install           # Only download/update binary in ~/.local/bin/trojan-ws
-./trojan-ws.sh install --version v0.1.2
+./trojan-ws.sh install --version v0.1.3
 ```
 
 ### Saved Paths
@@ -96,12 +106,29 @@ curl -s https://api.ipify.org; echo
 
 ### Troubleshooting
 
-- **`404` downloading from `releases/latest/download/...`**: Make sure a GitHub Release has been published on the [Releases page](https://github.com/juagamesacc-pixel/trojan-ws/releases) (or pass an explicit tag with `./trojan-ws.sh install --version v0.1.2`).
+- **`404` downloading from `releases/latest/download/...`**: Make sure a GitHub Release has been published on the [Releases page](https://github.com/juagamesacc-pixel/trojan-ws/releases) (or pass an explicit tag with `./trojan-ws.sh install --version v0.1.3`).
 - **Android / Termux DNS failure on `trycloudflare`**: Use `trojan-ws-android-arm64-v8a` (selected automatically by `trojan-ws.sh`) and install Termux's patched `cloudflared` via `pkg install cloudflared`.
 
 ---
 
 ## Direct Binary Usage
+
+### Server Outbound Egress Flags
+
+| Flag | Env Var | Default | Description |
+|---|---|---|---|
+| `--egress` | `EGRESS_MODE` | `warp` | `warp` (Cloudflare WARP), `direct` (server IP), or `socks5` (custom proxy) |
+| `--warp-listen` | `WARP_LISTEN` | `127.0.0.1:18080` | Local SOCKS5 bind address for managed `wireproxy` |
+| `--warp-endpoint` | `WARP_ENDPOINT` | *(profile default)* | Optional WireGuard endpoint override (e.g. `162.159.192.1:2408`) |
+| `--wgcf-path` | `WGCF_PATH` | *(auto-download)* | Explicit path to `wgcf` binary |
+| `--wireproxy-path` | `WIREPROXY_PATH` | *(auto-download)* | Explicit path to `wireproxy` binary |
+| `--socks5-upstream` | `SOCKS5_UPSTREAM` | *(none)* | External SOCKS5 `ip:port` (required when `--egress socks5`) |
+
+Verify WARP egress from the client after loading `proxy.env`:
+
+```bash
+curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|warp|colo|loc)='
+```
 
 ### Proxy Environment Variables (for `opencode`, `curl`, `git`, etc.)
 

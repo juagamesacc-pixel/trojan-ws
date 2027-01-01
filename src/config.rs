@@ -16,6 +16,16 @@ pub enum TunnelMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EgressMode {
+    /// Route all external server requests through Cloudflare WARP (default; auto-manages wgcf + wireproxy)
+    Warp,
+    /// Connect directly using the server's own IP (original behavior, secondary option)
+    Direct,
+    /// Route all external server requests through an external SOCKS5 proxy (--socks5-upstream)
+    Socks5,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LogFormat {
     Compact,
     Json,
@@ -85,6 +95,30 @@ pub struct Cli {
     #[arg(long, env = "TUNNEL_MODE", value_enum, default_value_t = TunnelMode::Trycloudflare)]
     pub tunnel: TunnelMode,
 
+    /// Outbound egress mode for external requests made by the server
+    #[arg(long, env = "EGRESS_MODE", value_enum, default_value_t = EgressMode::Warp)]
+    pub egress: EgressMode,
+
+    /// Local SOCKS5 bind address for the auto-managed Cloudflare WARP proxy (when --egress warp)
+    #[arg(long, env = "WARP_LISTEN", default_value = "127.0.0.1:18080")]
+    pub warp_listen: SocketAddr,
+
+    /// Optional Cloudflare WARP WireGuard endpoint override (e.g. 162.159.192.1:2408)
+    #[arg(long, env = "WARP_ENDPOINT")]
+    pub warp_endpoint: Option<String>,
+
+    /// Optional explicit path to wgcf binary (auto-downloaded if omitted & missing)
+    #[arg(long, env = "WGCF_PATH")]
+    pub wgcf_path: Option<PathBuf>,
+
+    /// Optional explicit path to wireproxy binary (auto-downloaded if omitted & missing)
+    #[arg(long, env = "WIREPROXY_PATH")]
+    pub wireproxy_path: Option<PathBuf>,
+
+    /// External SOCKS5 upstream proxy address (required when --egress socks5)
+    #[arg(long, env = "SOCKS5_UPSTREAM")]
+    pub socks5_upstream: Option<SocketAddr>,
+
     /// Trojan password (auto-generated if omitted)
     #[arg(long, env = "TROJAN_PASSWORD")]
     pub password: Option<String>,
@@ -153,6 +187,12 @@ pub struct Cli {
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub tunnel: TunnelMode,
+    pub egress: EgressMode,
+    pub warp_listen: SocketAddr,
+    pub warp_endpoint: Option<String>,
+    pub wgcf_path: Option<PathBuf>,
+    pub wireproxy_path: Option<PathBuf>,
+    pub socks5_upstream: Option<SocketAddr>,
     pub password: String,
     pub password_generated: bool,
     pub password_hash_hex: [u8; 56],
@@ -214,6 +254,10 @@ impl AppConfig {
             );
         }
 
+        if cli.egress == EgressMode::Socks5 && cli.socks5_upstream.is_none() {
+            bail!("--egress socks5 requires --socks5-upstream <ip:port> or SOCKS5_UPSTREAM env var");
+        }
+
         let cache_dir = cli.cache_dir.unwrap_or_else(default_cache_dir);
         let password_hash_hex = crate::protocol::trojan::hash_password_hex(&password);
 
@@ -229,6 +273,12 @@ impl AppConfig {
 
         Ok(Self {
             tunnel: cli.tunnel,
+            egress: cli.egress,
+            warp_listen: cli.warp_listen,
+            warp_endpoint: cli.warp_endpoint.filter(|s| !s.trim().is_empty()),
+            wgcf_path: cli.wgcf_path,
+            wireproxy_path: cli.wireproxy_path,
+            socks5_upstream: cli.socks5_upstream,
             password,
             password_generated,
             password_hash_hex,
@@ -294,6 +344,25 @@ impl AppConfig {
     pub fn ensure_cache_dir(&self) -> Result<()> {
         std::fs::create_dir_all(&self.cache_dir)
             .with_context(|| format!("failed to create cache dir {}", self.cache_dir.display()))
+    }
+
+    pub fn effective_socks5_upstream(&self) -> Option<SocketAddr> {
+        match self.egress {
+            EgressMode::Warp => Some(self.warp_listen),
+            EgressMode::Socks5 => self.socks5_upstream,
+            EgressMode::Direct => None,
+        }
+    }
+
+    pub fn egress_label(&self) -> String {
+        match self.egress {
+            EgressMode::Warp => format!("warp (Cloudflare WARP via {})", self.warp_listen),
+            EgressMode::Direct => "direct (server IP)".to_string(),
+            EgressMode::Socks5 => match self.socks5_upstream {
+                Some(addr) => format!("socks5 ({addr})"),
+                None => "socks5".to_string(),
+            },
+        }
     }
 }
 

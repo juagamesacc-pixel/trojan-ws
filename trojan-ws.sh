@@ -5,7 +5,7 @@
 set -euo pipefail
 
 REPO="${TROJAN_WS_REPO:-juagamesacc-pixel/trojan-ws}"
-DEFAULT_VERSION="${TROJAN_WS_VERSION:-v0.1.2}"
+DEFAULT_VERSION="${TROJAN_WS_VERSION:-v0.1.3}"
 INSTALL_DIR="${TROJAN_WS_INSTALL_DIR:-$HOME/.local/bin}"
 BIN_PATH="$INSTALL_DIR/trojan-ws"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/trojan-ws"
@@ -194,8 +194,10 @@ cmd_server() {
   ensure_installed
 
   local tunnel="trycloudflare"
+  local egress="warp"
   local -a args=()
   local saw_tunnel=0
+  local saw_egress=0
   local has_cloudflared_path=0
   local i=0
   local argv=("$@")
@@ -205,6 +207,12 @@ cmd_server() {
         saw_tunnel=1
         tunnel="${argv[$((i+1))]:-trycloudflare}"
         args+=("${argv[$i]}" "$tunnel")
+        i=$((i+2))
+        ;;
+      --egress)
+        saw_egress=1
+        egress="${argv[$((i+1))]:-warp}"
+        args+=("${argv[$i]}" "$egress")
         i=$((i+2))
         ;;
       --cloudflared-path)
@@ -220,6 +228,9 @@ cmd_server() {
   done
   if [[ $saw_tunnel -eq 0 ]]; then
     args=(--tunnel "$tunnel" "${args[@]}")
+  fi
+  if [[ $saw_egress -eq 0 ]]; then
+    args=(--egress "$egress" "${args[@]}")
   fi
 
   # On Android/Termux, upstream Linux cloudflared lacks /etc/resolv.conf DNS.
@@ -237,7 +248,7 @@ cmd_server() {
   : >"$SERVER_LOG_FILE"
   chmod 600 "$SERVER_LOG_FILE"
 
-  log "Starting trojan-ws server in background (tunnel=$tunnel)..."
+  log "Starting trojan-ws server in background (tunnel=$tunnel, egress=$egress)..."
   nohup "$BIN_PATH" server "${args[@]}" </dev/null >>"$SERVER_LOG_FILE" 2>&1 &
   local pid=$!
   echo "$pid" >"$SERVER_PID_FILE"
@@ -418,7 +429,12 @@ Usage: $0 <command> [options]
 
 Commands:
   install [--version vX.Y.Z]       Download & install the right trojan-ws binary to $INSTALL_DIR
-  server  [trojan-ws server args]  Start server in background with nohup (default: --tunnel trycloudflare)
+  server  [trojan-ws server args]  Start server in background with nohup
+            [--egress MODE]        Outbound IP mode: warp (default), direct, socks5
+            [--warp-listen ADDR]   Local WARP SOCKS5 port (default: 127.0.0.1:18080)
+            [--warp-endpoint ADDR] Optional WARP endpoint override (e.g. 162.159.192.1:2408)
+            [--socks5-upstream A]  External SOCKS5 proxy address (when --egress socks5)
+            [--tunnel MODE]        Inbound tunnel: trycloudflare (default), ngrok, none
   client  --uri 'trojan://...'     Start client in background with nohup & save proxy env vars
             [--http-listen ADDR]   HTTP/HTTPS proxy address (default: $DEFAULT_HTTP_LISTEN)
             [--socks-listen ADDR]  SOCKS5h proxy address    (default: $DEFAULT_SOCKS_LISTEN)
@@ -427,6 +443,16 @@ Commands:
   logs    <server|client>          Show last 50 lines of server or client log
   env                              Print saved proxy export lines (eval "\$($0 env)")
   help                             Show this help message
+
+One-line examples:
+  # Primary (Colab server exits through Cloudflare WARP IPs, reached via trycloudflare)
+  bash <(curl -fsSL https://raw.githubusercontent.com/$REPO/main/trojan-ws.sh) server --egress warp --tunnel trycloudflare --label colab
+
+  # Secondary (original direct egress, no WARP)
+  bash <(curl -fsSL https://raw.githubusercontent.com/$REPO/main/trojan-ws.sh) server --egress direct --tunnel trycloudflare --label colab
+
+  # With ngrok tunnel + Cloudflare WARP egress
+  NGROK_AUTHTOKEN="your_token" bash <(curl -fsSL https://raw.githubusercontent.com/$REPO/main/trojan-ws.sh) server --egress warp --tunnel ngrok --label colab
 
 Saved files:
   Binary     : $BIN_PATH

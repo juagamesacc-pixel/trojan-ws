@@ -47,6 +47,7 @@ pub async fn run_once(
     info!(url = %public_url, "ngrok tunnel established");
     print_connection_banner(
         "ngrok",
+        &config.egress_label(),
         &public_url,
         &config.ws_path,
         &config.password,

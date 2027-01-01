@@ -1,8 +1,8 @@
 [package]
 name = "trojan-ws"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
-description = "Fast, resilient, single-binary Trojan-over-WebSocket VPN/proxy server & client (HTTP/HTTPS + SOCKS5h) with embedded ngrok and auto-managed trycloudflare tunnel support"
+description = "Fast, resilient, single-binary Trojan-over-WebSocket VPN/proxy server & client (HTTP/HTTPS + SOCKS5h) with Cloudflare WARP outbound egress (default), direct fallback, ngrok, and trycloudflare"
 license = "MIT"
 
 [dependencies]

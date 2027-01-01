@@ -121,6 +121,7 @@ pub async fn run_once(
                     info!(url = %public_url, "trycloudflare tunnel established");
                     print_connection_banner(
                         "trycloudflare",
+                        &config.egress_label(),
                         &public_url,
                         &config.ws_path,
                         &config.password,

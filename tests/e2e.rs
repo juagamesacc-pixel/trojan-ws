@@ -92,6 +92,8 @@ async fn e2e_server_and_client_opencode_paths() {
             "server",
             "--tunnel",
             "none",
+            "--egress",
+            "direct",
             "--listen",
             &srv_addr.to_string(),
             "--password",

@@ -3,6 +3,7 @@ use crate::protocol::trojan::{read_trojan_request, Command, TargetAddr, TrojanEr
 use crate::protocol::ws_stream::WsBufferedReader;
 use crate::server::relay;
 use crate::stats::Stats;
+use crate::warp;
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -51,34 +52,54 @@ pub async fn handle_ws(
     match req.command {
         Command::Connect => {
             let target_str = format!("{}:{}", req.target, req.port);
-            let target_addr = match resolve_and_validate(&req.target, req.port, &config).await {
-                Ok(addr) => addr,
-                Err(e) => {
+            let outbound = if let Some(socks_addr) = config.effective_socks5_upstream() {
+                if let Err(e) = validate_target_literal(&req.target, &config) {
                     stats.on_connect_error();
-                    warn!(client = %client_ip, target = %target_str, error = %e, "target resolution/policy failed");
+                    warn!(client = %client_ip, target = %target_str, error = %e, "target policy failed");
                     let _ = ws_tx.close().await;
                     return;
                 }
-            };
+                match warp::dial_socks5(socks_addr, &req.target, req.port, config.connect_timeout)
+                    .await
+                {
+                    Ok(s) => s,
+                    Err(e) => {
+                        stats.on_connect_error();
+                        warn!(client = %client_ip, target = %target_str, proxy = %socks_addr, error = %format!("{e:#}"), "outbound WARP/SOCKS5 connect failed");
+                        let _ = ws_tx.close().await;
+                        return;
+                    }
+                }
+            } else {
+                let target_addr = match resolve_and_validate(&req.target, req.port, &config).await {
+                    Ok(addr) => addr,
+                    Err(e) => {
+                        stats.on_connect_error();
+                        warn!(client = %client_ip, target = %target_str, error = %e, "target resolution/policy failed");
+                        let _ = ws_tx.close().await;
+                        return;
+                    }
+                };
 
-            let outbound = match tokio::time::timeout(
-                config.connect_timeout,
-                TcpStream::connect(target_addr),
-            )
-            .await
-            {
-                Ok(Ok(s)) => s,
-                Ok(Err(e)) => {
-                    stats.on_connect_error();
-                    warn!(client = %client_ip, target = %target_str, resolved = %target_addr, error = %e, "outbound TCP connect failed");
-                    let _ = ws_tx.close().await;
-                    return;
-                }
-                Err(_) => {
-                    stats.on_connect_error();
-                    warn!(client = %client_ip, target = %target_str, "outbound TCP connect timed out");
-                    let _ = ws_tx.close().await;
-                    return;
+                match tokio::time::timeout(
+                    config.connect_timeout,
+                    TcpStream::connect(target_addr),
+                )
+                .await
+                {
+                    Ok(Ok(s)) => s,
+                    Ok(Err(e)) => {
+                        stats.on_connect_error();
+                        warn!(client = %client_ip, target = %target_str, resolved = %target_addr, error = %e, "outbound TCP connect failed");
+                        let _ = ws_tx.close().await;
+                        return;
+                    }
+                    Err(_) => {
+                        stats.on_connect_error();
+                        warn!(client = %client_ip, target = %target_str, "outbound TCP connect timed out");
+                        let _ = ws_tx.close().await;
+                        return;
+                    }
                 }
             };
 
@@ -99,9 +120,26 @@ pub async fn handle_ws(
             .await;
         }
         Command::UdpAssociate => {
+            if config.effective_socks5_upstream().is_some() {
+                warn!(
+                    client = %client_ip,
+                    egress = ?config.egress,
+                    "UDP associate rejected to prevent bypassing WARP/SOCKS5 egress with the server IP"
+                );
+                let _ = ws_tx.close().await;
+                return;
+            }
             debug!(client = %client_ip, "UDP associate started");
             relay::relay_udp(ws_tx, reader, config, &stats, &client_ip).await;
         }
+    }
+}
+
+fn validate_target_literal(target: &TargetAddr, config: &AppConfig) -> anyhow::Result<()> {
+    match target {
+        TargetAddr::Ipv4(ip) => config.validate_target_ip(std::net::IpAddr::V4(*ip)),
+        TargetAddr::Ipv6(ip) => config.validate_target_ip(std::net::IpAddr::V6(*ip)),
+        TargetAddr::Domain(_) => Ok(()),
     }
 }
 

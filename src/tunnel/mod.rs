@@ -22,6 +22,7 @@ pub async fn run_supervisor(
         let public_url = format!("http://{local_addr}");
         print_connection_banner(
             "local-only",
+            &config.egress_label(),
             &public_url,
             &config.ws_path,
             &config.password,

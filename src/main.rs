@@ -6,6 +6,7 @@ mod server;
 mod stats;
 mod tunnel;
 mod uri;
+mod warp;
 
 use anyhow::Result;
 use clap::Parser;
@@ -70,6 +71,7 @@ async fn run_server(cli: config::Cli) -> Result<()> {
     info!(
         version = env!("CARGO_PKG_VERSION"),
         tunnel = ?cfg.tunnel,
+        egress = ?cfg.egress,
         listen = %cfg.listen,
         ws_path = %cfg.ws_path,
         password = %cfg.redacted_password(),
@@ -93,6 +95,14 @@ async fn run_server(cli: config::Cli) -> Result<()> {
     let server_shutdown = shutdown_rx.clone();
     let server_task = tokio::spawn(async move {
         server::serve(listener, server_cfg, server_stats, server_shutdown).await;
+    });
+
+    let warp_task = (cfg.egress == config::EgressMode::Warp).then(|| {
+        let warp_cfg = Arc::clone(&cfg);
+        let warp_shutdown = shutdown_rx.clone();
+        tokio::spawn(async move {
+            warp::run_supervisor(warp_cfg, warp_shutdown).await;
+        })
     });
 
     let tunnel_cfg = Arc::clone(&cfg);
@@ -139,6 +149,11 @@ async fn run_server(cli: config::Cli) -> Result<()> {
 
     if let Err(e) = tokio::time::timeout(std::time::Duration::from_secs(5), tunnel_task).await {
         error!(error = %e, "tunnel task did not stop within timeout");
+    }
+    if let Some(wt) = warp_task {
+        if let Err(e) = tokio::time::timeout(std::time::Duration::from_secs(5), wt).await {
+            error!(error = %e, "WARP task did not stop within timeout");
+        }
     }
     if let Err(e) = tokio::time::timeout(std::time::Duration::from_secs(3), server_task).await {
         error!(error = %e, "server task did not stop within timeout");
